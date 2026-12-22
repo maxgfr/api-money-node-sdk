@@ -12,6 +12,7 @@
     "build": "tsc",
     "format": "prettier --write \"src/**/*.ts\"",
     "lint": "tslint -p tsconfig.json",
+    "test": "node --test",
     "release": "semantic-release"
   },
   "files": [

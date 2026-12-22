@@ -47,4 +47,10 @@ client
   .catch((error) => {
     console.log(error)
   })
+
+// The body is optional
+client.request('GET', '/accounts').then(console.log, console.log)
 ```
+
+The promise resolves with the body of the response. It rejects with the body of the
+error response, or with the error itself when no response came, as when the network fails.

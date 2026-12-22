@@ -25,23 +25,27 @@ export class ApiMoney {
     }
   }
 
-  request(type: Method, endpoint: string, data: any): { [key: string]: any } {
+  request(type: Method, endpoint: string, data?: any): { [key: string]: any } {
     return new Promise((resolve, reject) => {
       const ts = Math.floor(Date.now())
-      const toSign = this.accessKey + ':' + ts + ':' + this.version + ':' + JSON.stringify(data)
+      // The signature covers the exact body that is sent, and nothing when there is no body
+      const body = typeof data === 'string' ? data : JSON.stringify(data)
+      const toSign = this.accessKey + ':' + ts + ':' + this.version + ':' + (body ?? '')
       const hash = createHmac('sha256', this.secretKey).update(toSign).digest('hex')
       axios
         .request({
           method: type,
-          url: this.baseUrl + endpoint,
-          data,
+          url: this.baseUrl + endpoint.replace(/^\/+/, ''),
+          data: body,
+          transformRequest: (payload) => payload,
           headers: {
             Authorization: `AUTH ${this.accessKey}:${ts}:${this.version}:${hash}`,
             'Content-type': 'application/json',
           },
         })
         .then((response) => resolve(response.data))
-        .catch((err) => reject(err.response.data))
+        // Without a response, as when the network fails, the error itself is all there is
+        .catch((err) => reject(err.response ? err.response.data : err))
     })
   }
 }
