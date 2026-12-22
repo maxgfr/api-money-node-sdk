@@ -33,7 +33,8 @@ jobs:
       - name: Test
         run: yarn test
       - name: Release
-        run: yarn release
+        # Not through yarn: it hides the author and the keywords of package.json in the notes
+        run: node_modules/.bin/semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # Does nothing when nothing was released. If it fails after a release, use
