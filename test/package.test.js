@@ -4,8 +4,37 @@ const { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } = r
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { test } = require('node:test')
+const ts = require('typescript')
 
 const root = resolve(__dirname, '..')
+
+test('declares the promise that a request returns', () => {
+  const consumer = join(__dirname, 'consumer.ts')
+  const options = {
+    strict: true,
+    noEmit: true,
+    target: ts.ScriptTarget.ES2020,
+    module: ts.ModuleKind.CommonJS,
+    types: ['node'],
+  }
+  const host = ts.createCompilerHost(options)
+  const { getSourceFile, fileExists } = host
+  const source = `
+    import { ApiMoney } from '../dist'
+    declare const client: ApiMoney
+    const promise: Promise<unknown> = client.request('GET', '/accounts')
+    client.request('GET', '/accounts').then((accounts) => accounts.length, (error) => error.code)
+    export const read = async () => (await promise, (await client.request('POST', '/a', {})).id)
+  `
+  host.fileExists = (file) => file === consumer || fileExists(file)
+  host.getSourceFile = (file, ...rest) =>
+    file === consumer ? ts.createSourceFile(file, source, ts.ScriptTarget.ES2020) : getSourceFile(file, ...rest)
+  const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([consumer], options, host))
+  assert.deepEqual(
+    diagnostics.map(({ code, messageText }) => `TS${code} ${ts.flattenDiagnosticMessageText(messageText, '\n')}`),
+    [],
+  )
+})
 
 test('is tested against a fresh build', () => {
   const dir = mkdtempSync(join(tmpdir(), 'api-money-'))

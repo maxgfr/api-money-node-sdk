@@ -8,6 +8,37 @@ export interface IConfig {
   mode: string
 }
 
+// The body to send: JSON, an already serialized JSON text as it is, or nothing. The API only takes
+// JSON, so any other text is an error of the caller. The message does not quote it: it may be personal
+const serialize = (data: any): string | undefined => {
+  if (typeof data !== 'string') {
+    return JSON.stringify(data)
+  }
+  if (data === '') {
+    return undefined
+  }
+  try {
+    JSON.parse(data)
+  } catch {
+    throw new TypeError('The body is a string that is not valid JSON: pass an object, or a JSON text')
+  }
+  return data
+}
+
+// Axios attaches the request to its errors, with the body and the Authorization header. They stay
+// readable, but printing or serializing the error does not show them
+const hideRequest = (error: any) => {
+  for (const key of ['config', 'request']) {
+    if (error[key]) {
+      Object.defineProperty(error, key, { enumerable: false })
+    }
+  }
+  Object.defineProperty(error, 'toJSON', {
+    value: () => ({ name: error.name, message: error.message, code: error.code }),
+  })
+  return error
+}
+
 export class ApiMoney {
   accessKey: string
   secretKey: string
@@ -25,11 +56,11 @@ export class ApiMoney {
     }
   }
 
-  request(type: Method, endpoint: string, data?: any): { [key: string]: any } {
+  request(type: Method, endpoint: string, data?: any): Promise<any> {
     return new Promise((resolve, reject) => {
       const ts = Math.floor(Date.now())
       // The signature covers the exact body that is sent, and nothing when there is no body
-      const body = typeof data === 'string' ? data : JSON.stringify(data)
+      const body = serialize(data)
       const toSign = this.accessKey + ':' + ts + ':' + this.version + ':' + (body ?? '')
       const hash = createHmac('sha256', this.secretKey).update(toSign).digest('hex')
       axios
@@ -45,7 +76,7 @@ export class ApiMoney {
         })
         .then((response) => resolve(response.data))
         // Without a response, as when the network fails, the error itself is all there is
-        .catch((err) => reject(err.response ? err.response.data : err))
+        .catch((err) => reject(err.response ? err.response.data : hideRequest(err)))
     })
   }
 }

@@ -41,16 +41,27 @@ client
     },
     email: 'max@test.com',
   })
-  .then((response) => {
-    console.log(response)
+  .then((account) => {
+    // `account` is the body of the response
+    console.log('Account created')
   })
   .catch((error) => {
-    console.log(error)
+    // Log the code only: the rest can repeat the personal data that was sent
+    console.error('Account not created:', error.code)
   })
 
 // The body is optional
-client.request('GET', '/accounts').then(console.log, console.log)
+client.request('GET', '/accounts').then((accounts) => {
+  // ...
+})
 ```
 
 The promise resolves with the body of the response. It rejects with the body of the
 error response, or with the error itself when no response came, as when the network fails.
+
+Both bodies can hold personal data: do not log them whole. The error of a failed connection
+does not print the request, but `error.config` still gives its body and its `Authorization`
+header.
+
+The body of a request is an object, or a string that is already JSON, which is sent as it is.
+Any other string rejects with a `TypeError` and nothing is sent. An empty string means no body.

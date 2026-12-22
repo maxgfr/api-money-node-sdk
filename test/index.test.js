@@ -2,6 +2,7 @@ const assert = require('node:assert/strict')
 const { createHmac } = require('node:crypto')
 const { createServer } = require('node:http')
 const { after, before, beforeEach, test } = require('node:test')
+const { inspect } = require('node:util')
 const { ApiMoney } = require('../dist')
 
 // A local server stands for the API: these tests never leave the machine
@@ -68,11 +69,42 @@ test('sends a body that is already JSON as it is', async () => {
   assertSigned(received.body)
 })
 
+// Computed with version 1.2.30: the API refuses a request when its signature changes
+for (const [name, data, signature] of [
+  ['an object', { subscriber: { firstname: 'Zoé "O"\nParis' }, amount: 1.5, citizen_us: false }, '88c9cbbcfcec49da63e23c56aaaff1a2260c0500a66cf6f4e2fe863538efaa1a'],
+  ['JSON text', ' {"a": 1} ', '51e2a0cd0973777780bbe8c0c2d97c8f3b8b1ca8a6f0ff81d5301a630e6dc258'],
+  ['a JSON string', '"Zoé"', '9f5c24ce262b417289c4b0d6b6f6098cc6ed16b8cd5e1f404541da91aba6cbba'],
+  ['null', null, '697f3ad19e84d10eae147a06c391cdb84be012360be92e13bd136dd3c94d4388'],
+  ['an array', [1, 'é'], '18a18d22221d0b7582a8ab3c5fddcc01d0214b9d42a5d788cc16ee3f049f892f'],
+  ['no body', undefined, 'de08988e0d3197b64a2b5d6ae28f077f309e4d96d8d9dff59f08388cc4251f5b'],
+  ['an empty string', '', 'de08988e0d3197b64a2b5d6ae28f077f309e4d96d8d9dff59f08388cc4251f5b'],
+]) {
+  test(`keeps the signature of ${name}`, async (t) => {
+    t.mock.method(Date, 'now', () => 1700000000000)
+    await createClient().request('POST', '/accounts', data)
+    assert.equal(received.headers.authorization, `AUTH access:1700000000000:1:${signature}`)
+  })
+}
+
 test('signs nothing after the last colon without a body', async () => {
-  await createClient().request('GET', '/accounts')
-  assert.equal(received.url, '/api/accounts')
-  assert.equal(received.body, '')
-  assertSigned('')
+  for (const data of [undefined, '']) {
+    await createClient().request('GET', '/accounts', data)
+    assert.equal(received.url, '/api/accounts')
+    assert.equal(received.body, '')
+    assertSigned('')
+  }
+})
+
+test('refuses a string that is not JSON before sending it', async () => {
+  for (const data of ['Zoé "O"\nParis', '{"email": "zoe@example.invalid",}', ' ']) {
+    await assert.rejects(createClient().request('POST', '/accounts', data), (error) => {
+      assert.ok(error instanceof TypeError)
+      assert.match(error.message, /not valid JSON/)
+      assert.doesNotMatch(inspect(error), /Zoé|zoe@/)
+      return true
+    })
+    assert.equal(received, undefined)
+  }
 })
 
 test('rejects with the body of an error response', async () => {
@@ -87,4 +119,16 @@ test('rejects with the error when no response comes', { timeout: 5000 }, async (
   const client = createClient()
   client.baseUrl = 'http://127.0.0.1:1/api/'
   await assert.rejects(client.request('GET', '/accounts'), { code: 'ECONNREFUSED' })
+})
+
+test('does not show the request when the error is printed or serialized', async () => {
+  const client = createClient()
+  client.baseUrl = 'http://127.0.0.1:1/api/'
+  const error = await client.request('POST', '/accounts', { email: 'zoe@example.invalid' }).catch((e) => e)
+  for (const text of [inspect(error, { depth: 10 }), JSON.stringify(error), JSON.stringify({ ...error })]) {
+    assert.match(text, /ECONNREFUSED/)
+    assert.doesNotMatch(text, /zoe@example|AUTH access/)
+  }
+  // The caller that needs it still finds the request
+  assert.equal(error.config.data, '{"email":"zoe@example.invalid"}')
 })
