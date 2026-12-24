@@ -121,6 +121,28 @@ test('rejects with the error when no response comes', { timeout: 5000 }, async (
   await assert.rejects(client.request('GET', '/accounts'), { code: 'ECONNREFUSED' })
 })
 
+test('rejects with the error when the connection drops during the response', async () => {
+  for (const status of [200, 500]) {
+    const dropping = createServer((_, res) => {
+      res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': 100 })
+      res.write('{"id":', () => res.socket.destroy())
+    })
+    await new Promise((resolve) => dropping.listen(0, '127.0.0.1', resolve))
+    try {
+      const client = createClient()
+      client.baseUrl = `http://127.0.0.1:${dropping.address().port}/api/`
+      await assert.rejects(client.request('POST', '/accounts', { email: 'zoe@example.invalid' }), (error) => {
+        assert.equal(error?.code, 'ERR_BAD_RESPONSE')
+        for (const text of [inspect(error, { depth: 10 }), JSON.stringify(error), JSON.stringify({ ...error })])
+          assert.doesNotMatch(text, /zoe@example|AUTH access/)
+        return true
+      })
+    } finally {
+      dropping.close()
+    }
+  }
+})
+
 test('does not show the request when the error is printed or serialized', async () => {
   const client = createClient()
   client.baseUrl = 'http://127.0.0.1:1/api/'

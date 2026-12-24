@@ -28,7 +28,7 @@ const serialize = (data: any): string | undefined => {
 // Axios attaches the request to its errors, with the body and the Authorization header. They stay
 // readable, but printing or serializing the error does not show them
 const hideRequest = (error: any) => {
-  for (const key of ['config', 'request']) {
+  for (const key of ['config', 'request', 'response']) {
     if (error[key]) {
       Object.defineProperty(error, key, { enumerable: false })
     }
@@ -75,8 +75,9 @@ export class ApiMoney {
           },
         })
         .then((response) => resolve(response.data))
-        // Without a response, as when the network fails, the error itself is all there is
-        .catch((err) => reject(err.response ? err.response.data : hideRequest(err)))
+        // Without a response, as when the network fails, the error itself is all there is. A response
+        // cut before its end has no body either
+        .catch((err) => reject(err.response?.data !== undefined ? err.response.data : hideRequest(err)))
     })
   }
 }
